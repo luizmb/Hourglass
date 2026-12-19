@@ -39,6 +39,23 @@ behind a single type.
 
 It runs on macOS, iOS, tvOS, watchOS, visionOS, Linux, Windows, and Android.
 
+## Where code runs
+
+Time is half of what Combine's `Scheduler` did; the other half is *where* code runs: a thread, a
+queue, a run loop. Hourglass makes that an injected value too. A place is an ``ExecutorActor``, an
+actor over a serial executor, and the same menu applies: live places for production, test places
+that make *where* (and so *in what order*) as deterministic as ``TestClock`` makes *when*.
+
+| Place | Use it when |
+|---|---|
+| ``RunLoopActor`` (`.main`, `.thread(name:)`) | An API reports only on a running run loop |
+| ``DispatchQueueActor`` (`.queue(label:)`) | Code shares a serial queue with Dispatch APIs |
+| ``TestActor`` | Tests decide when and in what order isolated work runs |
+| ``ImmediateActor`` (`.immediate`) | Fast tests that don't care where work runs |
+| ``UnimplementedActor`` (`.unimplemented`) | Asserting a path never hops there |
+
+See <doc:ChoosingAnExecutor>.
+
 ## The clock menu
 
 | Clock | Kind | Use it when |
@@ -59,6 +76,7 @@ See <doc:ChoosingAClock> for the full decision guide.
 - <doc:ChoosingAClock>
 - <doc:TestingTimingCode>
 - <doc:Operators>
+- <doc:ChoosingAnExecutor>
 
 ### Controlling Time in Tests
 - ``TestClock``
@@ -75,3 +93,20 @@ See <doc:ChoosingAClock> for the full decision guide.
 
 ### Timers
 - ``timerSequence(every:clock:)``
+
+### Places: Where Code Runs
+- ``ExecutorActor``
+- ``RunLoopActor``
+- ``DispatchQueueActor``
+- ``TestActor``
+- ``ImmediateActor``
+- ``UnimplementedActor``
+
+### Production Executors
+- ``RunLoopExecutor``
+- ``DispatchQueueExecutor``
+
+### Test Executors
+- ``TestExecutor``
+- ``ImmediateExecutor``
+- ``UnimplementedExecutor``

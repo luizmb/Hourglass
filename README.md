@@ -7,7 +7,8 @@
 
 **[→ Full API Documentation](https://ios.lu/Hourglass)** · [Installation](#installation)
 
-Cross-platform Swift clock utilities and time-based `AsyncStream` operators.
+Cross-platform Swift clock utilities, time-based `AsyncStream` operators, and injectable executors:
+the *when* and the *where* of scheduling.
 
 Zero dependencies beyond the Swift standard library and Foundation. Supports macOS, iOS, tvOS, watchOS, visionOS, Linux, Windows, and Android.
 
@@ -51,6 +52,38 @@ All operators extend `AsyncStream where Element: Sendable` and return `AsyncStre
 | `measureInterval(using:)` | Replaces each element with elapsed duration since the previous one |
 | `collect(every:clock:)` | Groups elements into arrays, flushed at each window boundary |
 | `collect(every:orCount:clock:)` | Flushes on the window **or** when the buffer reaches `count`, whichever first |
+
+### Executors — the *where* half
+
+Swift Concurrency splits Combine's `Scheduler` in two: *when* is a `Clock`, *where* is the serial
+executor behind an actor. Hourglass makes the place an injected value, chosen once in the world.
+A place is an `ExecutorActor<Executor>`; code isolated to it runs wherever its executor runs jobs.
+
+| Place | Executor | Use it when |
+|---|---|---|
+| `RunLoopActor.main` / `.thread(name:)` | `RunLoopExecutor` | An API reports only on a running run loop (`NetService`). Apple only |
+| `DispatchQueueActor.queue(label:)` | `DispatchQueueExecutor` | Code shares a serial queue with Dispatch APIs (`DispatchSourceRead`) |
+| `TestActor()` | `TestExecutor` | Tests decide when and in what order isolated work runs |
+| `ImmediateActor.immediate` | `ImmediateExecutor` | Fast tests that don't care where work runs |
+| `UnimplementedActor.unimplemented(_:onUse:)` | `UnimplementedExecutor` | Asserting a path never hops there |
+
+Every place is an `Actor`, so ReactiveConcurrency's `subscribe(on:)` / `receive(on:)` take them as
+they are. `RunLoopActor.thread(name:)` only describes its thread; the thread starts with the first job.
+Executors need macOS 14 / iOS 17 / tvOS 17 / watchOS 10 / visionOS 1 on Apple platforms.
+
+```swift
+func startResolve(_ service: NetService, on place: isolated RunLoopActor) {
+    service.schedule(in: .current, forMode: .default)   // the place's run loop, which runs
+    service.resolve(withTimeout: 5)
+}
+
+// Tests: nothing runs until the test says so.
+let place = TestActor()
+let task = Task { await startResolve(service, on: place) }
+await place.executor.waitForJobs()
+place.executor.runAll()
+await task.value
+```
 
 ---
 

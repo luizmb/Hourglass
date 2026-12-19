@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Executors, the *where* half of scheduling ([#25](https://github.com/luizmb/Hourglass/issues/25)).
+  `ExecutorActor<Executor>` is a place: an actor isolated to a serial executor, injected like a clock.
+  - `RunLoopExecutor` / `RunLoopActor` (`.main`, `.thread(name:)`), Apple platforms: runs jobs on a run
+    loop that is running, for APIs such as `NetService`. `.thread(name:)` starts its thread lazily,
+    with the first job.
+  - `DispatchQueueExecutor` / `DispatchQueueActor` (`.queue(label:qos:target:)`, `.mainQueue`), every
+    platform: runs jobs on a serial queue it owns, exposed as `queue` for Dispatch APIs.
+  - `TestExecutor` / `TestActor`: holds jobs until the test runs them (`runNext()`, `runAll()`,
+    `runUntilIdle()`, `waitForJobs(count:)`, `pendingCount`).
+  - `ImmediateExecutor` / `ImmediateActor`: runs each job inline, staying serial.
+  - `UnimplementedExecutor` / `UnimplementedActor`: reports any hop through an injected closure.
+  - Article: **Choosing an Executor**.
+  Executors require macOS 14 / iOS 17 / tvOS 17 / watchOS 10 / visionOS 1; the package minimums
+  are unchanged.
+
 ## [1.0.0] - 2026-07-08
 
 First stable release. The clock surface is now complete and the documentation is comprehensive.

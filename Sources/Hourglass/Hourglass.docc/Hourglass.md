@@ -75,3 +75,5 @@ See <doc:ChoosingAClock> for the full decision guide.
 
 ### Timers
 - ``timerSequence(every:clock:)``
+- ``timerSequence(every:clock:firstTick:)``
+- ``FirstTick``

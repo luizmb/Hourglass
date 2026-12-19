@@ -20,14 +20,30 @@
 ///
 /// Because `ContinuousClock`, `TestClock`, and `ImmediateClock` each declare a *distinct* nested
 /// `Instant`, you cannot unify them by fixing `Instant`; you can only fix `Duration`. `AnyClock`
-/// captures `origin = base.now` at erasure and translates every instant to/from an offset against
-/// it, so `now`, `sleep`, and instant arithmetic all route back to the wrapped clock faithfully.
+/// measures every instant as an offset from an *origin*, an instant of the wrapped clock, and
+/// translates to and from it, so `now`, `sleep`, and instant arithmetic all route back to the
+/// wrapped clock faithfully.
+///
+/// ## Choosing the origin
+///
+/// ``init(_:origin:)`` (and `Clock.eraseToAnyClock(origin:)`) take the origin explicitly, so
+/// erasing is pure: it stores the clock and reads nothing. Erasures that share an origin produce
+/// comparable instants. ``init(_:)`` is the boundary convenience: it reads `base.now` once, when
+/// called, and uses that as the origin. Reading the clock is an effect, so prefer the explicit form
+/// anywhere but the application's boundary.
+///
+/// ```swift
+/// let base = ContinuousClock()
+/// let origin = base.now                                // read once, at the boundary
+/// let a = base.eraseToAnyClock(origin: origin)         // pure: no read
+/// let b = AnyClock(base, origin: origin)               // a.now and b.now are comparable
+/// ```
 public struct AnyClock<Duration: DurationProtocol & Hashable & Sendable>: Clock, Sendable {
-    /// `AnyClock`'s canonical instant: a `Duration` offset measured from the wrapped clock's
-    /// `now` at the moment of erasure. Monotonic whenever the underlying clock is.
+    /// `AnyClock`'s canonical instant: a `Duration` offset measured from the erasure's origin.
+    /// Monotonic whenever the underlying clock is.
     public struct Instant: InstantProtocol, Sendable, Hashable {
         /// Offset from the erasure origin. Two `AnyClock` instants are only comparable when they
-        /// come from the same erased clock.
+        /// come from erasures of the same clock with the same origin.
         public var offset: Duration
 
         public init(offset: Duration) { self.offset = offset }
@@ -41,16 +57,30 @@ public struct AnyClock<Duration: DurationProtocol & Hashable & Sendable>: Clock,
     private let _minimumResolution: @Sendable () -> Duration
     private let _sleep: @Sendable (Instant, Duration?) async throws -> Void
 
-    /// Erases `base`, capturing its current instant as the offset origin.
+    /// Erases `base`, measuring instants from `origin`. Pure: it stores the clock and doesn't read it.
     ///
-    /// - Parameter base: Any `Sendable` clock whose `Duration` matches this `AnyClock`'s.
-    public init<Base: Clock & Sendable>(_ base: Base) where Base.Duration == Duration {
-        let origin = base.now
+    /// Erasures of the same clock with the same origin produce comparable instants.
+    ///
+    /// - Parameters:
+    ///   - base: Any `Sendable` clock whose `Duration` matches this `AnyClock`'s.
+    ///   - origin: The instant of `base` that is offset zero.
+    public init<Base: Clock & Sendable>(_ base: Base, origin: Base.Instant) where Base.Duration == Duration {
         _now = { Instant(offset: origin.duration(to: base.now)) }
         _minimumResolution = { base.minimumResolution }
         _sleep = { deadline, tolerance in
             try await base.sleep(until: origin.advanced(by: deadline.offset), tolerance: tolerance)
         }
+    }
+
+    /// Erases `base`, reading `base.now` once, now, as the offset origin.
+    ///
+    /// Reading the clock is an effect: this is a convenience for the application's boundary. Where
+    /// erasure should be pure (a world's initializer, a test that erases after advancing a
+    /// `TestClock`), pass the origin with ``init(_:origin:)``.
+    ///
+    /// - Parameter base: Any `Sendable` clock whose `Duration` matches this `AnyClock`'s.
+    public init<Base: Clock & Sendable>(_ base: Base) where Base.Duration == Duration {
+        self.init(base, origin: base.now)
     }
 
     public var now: Instant { _now() }
@@ -66,5 +96,16 @@ public extension Clock where Self: Sendable {
     ///
     /// Lets call sites store or pass a concrete clock without leaking its type — swap a live
     /// `ContinuousClock` for a `TestClock`/`ImmediateClock` of the same `Duration` behind one type.
+    ///
+    /// Reads `now` once, as the origin: see ``AnyClock/init(_:)``. For a pure erasure, use
+    /// `eraseToAnyClock(origin:)`.
     func eraseToAnyClock() -> AnyClock<Duration> where Duration: Hashable { AnyClock(self) }
+
+    /// Erases this clock into an ``AnyClock`` whose instants are offsets from `origin`.
+    ///
+    /// Pure: it doesn't read the clock. See ``AnyClock/init(_:origin:)``.
+    /// - Parameter origin: The instant of this clock that is offset zero.
+    func eraseToAnyClock(origin: Instant) -> AnyClock<Duration> where Duration: Hashable {
+        AnyClock(self, origin: origin)
+    }
 }

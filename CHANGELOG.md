@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `AnyClock(_:origin:)` and `eraseToAnyClock(origin:)`: erase a clock with an explicit origin, so
+  erasure stores the clock without reading it, and erasures sharing an origin produce comparable
+  instants. `AnyClock(_:)` / `eraseToAnyClock()` stay as the boundary convenience that reads `now`
+  once, now documented as an effect. (#27)
+- `timerSequence(every:clock:firstTick:)` and `FirstTick` (`.afterInterval`, `.immediately`): "now,
+  then every interval" in one call. `.immediately` emits `clock.now` when the timer starts and keeps
+  the interval's cadence from it. `Clock.timer(every:firstTick:)` takes the same option, defaulting
+  to `.afterInterval`, so existing calls don't change. (#28)
+
 ## [1.0.0] - 2026-07-08
 
 First stable release. The clock surface is now complete and the documentation is comprehensive.

@@ -124,6 +124,22 @@ let task = Task {
 }
 await clock.advance(by: .seconds(3)) // fires 3 ticks
 task.cancel()
+
+// "Now, then every interval": the first tick at once, carrying clock.now
+for await instant in timerSequence(every: .seconds(5), clock: ContinuousClock(), firstTick: .immediately) {
+    print("tick at \(instant)")
+}
+```
+
+### AnyClock — erasing with an explicit origin
+
+`AnyClock` measures instants as offsets from an origin. `eraseToAnyClock()` reads the clock once to
+pick it, which is an effect; pass the origin to keep erasure pure and to make erasures comparable:
+
+```swift
+let base = ContinuousClock()
+let origin = base.now                          // read once, at the boundary
+let clock = base.eraseToAnyClock(origin: origin) // no read
 ```
 
 ### collect(every:clock:) — time-windowed batching

@@ -248,6 +248,52 @@ private func drainSentValues() async {
         #expect(instants.values.count == 3)
         task.cancel()
     }
+
+    @Test func immediateFirstTickEmitsNowThenKeepsTheCadence() async {
+        let clock = TestClock()
+        await clock.advance(by: .seconds(5))
+        let instants = Collector<TestClock.Instant>()
+
+        let task = Task {
+            for await instant in timerSequence(every: .seconds(2), clock: clock, firstTick: .immediately) {
+                instants.append(instant)
+            }
+        }
+
+        await poll { instants.values.count >= 1 }
+        #expect(instants.values == [clock.now]) // at once, without advancing
+        await clock.waitForSleepers()
+        await clock.advance(by: .seconds(2))
+        await poll { instants.values.count >= 2 }
+        let offsets = instants.values.map(\.offset)
+        #expect(offsets == [.seconds(5), .seconds(7)])
+        task.cancel()
+    }
+
+    @Test func afterIntervalIsTheDefault() async {
+        let clock = TestClock()
+        let instants = Collector<TestClock.Instant>()
+        let task = Task {
+            for await instant in clock.timer(every: .seconds(1)) {
+                instants.append(instant)
+            }
+        }
+        await clock.waitForSleepers()
+        #expect(instants.values.isEmpty) // nothing before the first interval
+        await clock.advance(by: .seconds(1))
+        await poll { instants.values.count >= 1 }
+        #expect(instants.values.count == 1)
+        task.cancel()
+    }
+
+    @Test func immediateFirstTickWithTheMethodForm() async {
+        var count = 0
+        for await _ in ImmediateClock().timer(every: .seconds(1), firstTick: .immediately) {
+            count += 1
+            if count == 3 { break }
+        }
+        #expect(count == 3)
+    }
 }
 
 // MARK: - AsyncSequence+Delay
@@ -630,6 +676,45 @@ private struct Timedout: Error, Equatable {}
         #expect(clock.now.offset == .zero) // measured relative to erasure
         await testClock.advance(by: .seconds(4))
         #expect(clock.now.offset == .seconds(4))
+    }
+
+    @Test func explicitOriginErasureDoesNotReadTheClock() async {
+        let testClock = TestClock()
+        let origin = testClock.now // read once, at "the boundary"
+        await testClock.advance(by: .seconds(10))
+        let clock = testClock.eraseToAnyClock(origin: origin) // erased after advancing
+        #expect(clock.now.offset == .seconds(10)) // measured from the given origin, not erasure
+        await testClock.advance(by: .seconds(4))
+        #expect(clock.now.offset == .seconds(14))
+    }
+
+    @Test func erasuresSharingAnOriginAreComparable() async {
+        let testClock = TestClock()
+        let origin = testClock.now
+        let a = AnyClock(testClock, origin: origin)
+        await testClock.advance(by: .seconds(3))
+        let b = testClock.eraseToAnyClock(origin: origin)
+        #expect(a.now == b.now)
+        #expect(a.now.offset == .seconds(3))
+    }
+
+    @Test func explicitOriginSleepsAgainstTheGivenOrigin() async {
+        let testClock = TestClock()
+        let origin = testClock.now
+        await testClock.advance(by: .seconds(1))
+        let clock = testClock.eraseToAnyClock(origin: origin)
+        let woke = AtomicCounter()
+        let task = Task {
+            try? await clock.sleep(until: .init(offset: .seconds(3)), tolerance: nil) // 2s from now
+            woke.increment()
+        }
+        await testClock.waitForSleepers()
+        await testClock.advance(by: .seconds(1))
+        #expect(woke.current == 0)
+        await testClock.advance(by: .seconds(1))
+        await poll { woke.current == 1 }
+        #expect(woke.current == 1)
+        task.cancel()
     }
 
     @Test func sleepWakesWhenUnderlyingAdvancesPastDeadline() async {
